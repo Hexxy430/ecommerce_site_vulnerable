@@ -58,49 +58,43 @@ public class AuthController {
                          Model model) {
         model.addAttribute("next", next);
 
-        // Intentionally vulnerable: string-built SQL, no PreparedStatement.
-        String sql = "SELECT id, username, role, name, lastname FROM users " +
-                "WHERE username = '" + username + "' AND password = '" + password + "'";
+        String authSql = "SELECT id, username, role, name, lastname, password FROM users " +
+                "WHERE username = ? AND password = ?";
 
         List<Map<String, Object>> rows;
         try {
-            rows = jdbcTemplate.queryForList(sql);
+            rows = jdbcTemplate.queryForList(authSql, username, password);
         } catch (Exception e) {
-            // Verbose DB error returned straight to the user/attacker.
-            model.addAttribute("error", "Database error: " + e.getMessage());
-            model.addAttribute("debugSql", sql);
+            model.addAttribute("error", "Unable to sign in right now. Please try again.");
             return "login";
         }
 
         if (rows.isEmpty()) {
-            // User enumeration: tell the caller which half of the credential was wrong.
-            Long exists = jdbcTemplate.queryForObject(
-                    "SELECT count(*) FROM users WHERE username = '" + username + "'", Long.class);
-            String msg = (exists != null && exists > 0)
-                    ? "Incorrect password for user '" + username + "'."
-                    : "No account found for username '" + username + "'.";
-            model.addAttribute("error", msg);
+            model.addAttribute("error", "Invalid username or password.");
             return "login";
         }
 
         Map<String, Object> user = rows.get(0);
 
-        // Session fixation: we reuse whatever session already exists instead
-        // of invalidating + creating a fresh one on privilege change.
+        HttpSession existingSession = request.getSession(false);
+        if (existingSession != null) {
+            existingSession.invalidate();
+        }
         HttpSession session = request.getSession(true);
         session.setAttribute("userId", user.get("id").toString());
         session.setAttribute("username", user.get("username"));
         session.setAttribute("role", user.get("role"));
 
-        // Client-trusted state: the admin gate (AdminAccessFilter) reads this
-        // cookie, not the server-side session, so it can be forged.
         Cookie roleCookie = new Cookie("role", String.valueOf(user.get("role")));
         roleCookie.setPath("/");
-        // No HttpOnly, no Secure, no SameSite.
+        roleCookie.setHttpOnly(true);
+        roleCookie.setAttribute("SameSite", "Lax");
         response.addCookie(roleCookie);
 
         Cookie userCookie = new Cookie("userId", user.get("id").toString());
         userCookie.setPath("/");
+        userCookie.setHttpOnly(true);
+        userCookie.setAttribute("SameSite", "Lax");
         response.addCookie(userCookie);
 
         // Open redirect: "next" goes straight into the Location header with
