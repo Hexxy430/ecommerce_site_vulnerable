@@ -21,7 +21,9 @@
         <h1>🛍️ Shop</h1>
         <div class="nav-links" id="navLinks">
             <a th:href="@{/checkout}" class="btn btn-secondary">🛒 Cart</a>
-            <a th:href="@{/login}" class="btn btn-secondary" id="authLink">👤 Login</a>
+            <a th:if="${session.role == 'admin'}" th:href="@{/dashboard}" class="btn btn-secondary">🛠️ Dashboard</a>
+            <a th:if="${session.userId != null}" th:href="@{/logout}" class="btn btn-secondary" id="authLink">🚪 Logout</a>
+            <a th:unless="${session.userId != null}" th:href="@{/login}" class="btn btn-secondary" id="authLink">👤 Login</a>
         </div>
     </div>
 
@@ -109,19 +111,6 @@
     // set role=admin) as the server-side bypass itself.
     function getCookie(name) {
         return document.cookie.split('; ').find(c => c.startsWith(name + '='))?.split('=')[1];
-    }
-    if (getCookie('role') === 'admin') {
-        const nav = document.getElementById('navLinks');
-        const dash = document.createElement('a');
-        dash.href = '/dashboard';
-        dash.className = 'btn btn-secondary';
-        dash.textContent = '🛠️ Dashboard';
-        nav.prepend(dash);
-    }
-    if (getCookie('role')) {
-        const authLink = document.getElementById('authLink');
-        authLink.textContent = '🚪 Logout';
-        authLink.href = '/logout';
     }
 </script>
 <th:block th:replace="fragments/chat-widget :: chat-widget"></th:block>

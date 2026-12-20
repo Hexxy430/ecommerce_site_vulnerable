@@ -22,8 +22,8 @@ public class CheckoutController {
     private JdbcTemplate jdbcTemplate;
 
     @SuppressWarnings("unchecked")
-    private List> cart(HttpSession session) {
-        List> cart = (List>) session.getAttribute("cart");
+    private List<Map<String, Object>> cart(HttpSession session) {
+        List<Map<String, Object>> cart = (List<Map<String, Object>>) session.getAttribute("cart");
         if (cart == null) {
             cart = new ArrayList<>();
             session.setAttribute("cart", cart);
@@ -51,7 +51,7 @@ public class CheckoutController {
     } catch (IllegalArgumentException ex) {
         return null;
     }
-    List> rows = jdbcTemplate.queryForList(
+    List<Map<String, Object>> rows = jdbcTemplate.queryForList(
             "SELECT id, product_name, product_price, voucher_discount, no_of_quantity " +
                     "FROM products WHERE id = ?",
             productUuid
@@ -59,7 +59,21 @@ public class CheckoutController {
     return rows.isEmpty() ? null : rows.get(0);
 }
 
-    @PostMapping("/cart/add")
+    private BigDecimal toBigDecimalOrZero(Object value) {
+    if (value == null) {
+        return BigDecimal.ZERO;
+    }
+    if (value instanceof BigDecimal bd) {
+        return bd;
+    }
+    String text = value.toString().trim();
+    if (text.isEmpty() || "null".equalsIgnoreCase(text)) {
+        return BigDecimal.ZERO;
+    }
+    return new BigDecimal(text);
+}
+
+@PostMapping("/cart/add")
     public String addToCart(@RequestParam String productId,
                             @RequestParam(defaultValue = "1") Integer quantity,
                             HttpServletRequest request) {
@@ -74,15 +88,15 @@ public class CheckoutController {
         }
         qty = Math.min(qty, MAX_QTY_PER_ITEM);
 
-        BigDecimal catalogPrice = new BigDecimal(String.valueOf(product.get("price")));
-        String catalogName = String.valueOf(product.get("name"));
+        BigDecimal catalogPrice = toBigDecimalOrZero(product.get("product_price"));
+        String catalogName = String.valueOf(product.get("product_name"));
 
         Map<String, Object> item = new HashMap<>();
         item.put("productId", product.get("id").toString());
         item.put("productName", catalogName);
         item.put("price", catalogPrice);
         item.put("quantity", qty);
-        item.put("discount", BigDecimal.ZERO);
+        item.put("discount", clampDiscount(toBigDecimalOrZero(product.get("voucher_discount"))));
 
         cart(request.getSession(true)).add(item);
         return "redirect:/checkout";
@@ -95,13 +109,13 @@ public class CheckoutController {
             return "redirect:/login?next=/checkout";
         }
 
-        List> items = cart(session);
+        List<Map<String, Object>> items = cart(session);
         BigDecimal total = BigDecimal.ZERO;
 
         for (Map<String, Object> item : items) {
             Map<String, Object> product = loadProduct(String.valueOf(item.get("productId")));
             BigDecimal price = (product != null)
-                    ? new BigDecimal(String.valueOf(product.get("price")))
+                    ? toBigDecimalOrZero(product.get("product_price"))
                     : (BigDecimal) item.get("price");
 
             int qty = Math.max(1, Math.min(MAX_QTY_PER_ITEM, (Integer) item.get("quantity")));
@@ -135,7 +149,7 @@ public class CheckoutController {
         }
         String effectiveUserId = sessionUserObj.toString();
 
-        List> items = cart(session);
+        List<Map<String, Object>> items = cart(session);
         if (items.isEmpty()) {
             return "redirect:/checkout";
         }
@@ -148,7 +162,7 @@ public class CheckoutController {
                 continue;
             }
 
-            BigDecimal price = new BigDecimal(String.valueOf(product.get("price")));
+            BigDecimal price = toBigDecimalOrZero(product.get("product_price"));
             String productName = String.valueOf(product.get("name"));
 
             int qty = (Integer) item.get("quantity");
@@ -202,7 +216,7 @@ public class CheckoutController {
             return "order-confirmation";
         }
 
-        List> rows = jdbcTemplate.queryForList(
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
                 "SELECT o.id, o.user_id, o.product_name, o.quantity, o.total_price, o.order_status, " +
                         "o.shipping_notes, o.order_date, u.name, u.lastname, u.email_address " +
                         "FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = ?",
