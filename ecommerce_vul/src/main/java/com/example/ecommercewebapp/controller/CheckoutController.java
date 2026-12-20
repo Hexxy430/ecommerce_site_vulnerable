@@ -45,18 +45,19 @@ public class CheckoutController {
     }
 
     private Map<String, Object> loadProduct(String productId) {
-        UUID productUuid;
-        try {
-            productUuid = UUID.fromString(productId);
-        } catch (IllegalArgumentException ex) {
-            return null;
-        }
-        List> rows = jdbcTemplate.queryForList(
-                "SELECT id, name, price FROM products WHERE id = ?",
-                productUuid
-        );
-        return rows.isEmpty() ? null : rows.get(0);
+    UUID productUuid;
+    try {
+        productUuid = UUID.fromString(productId);
+    } catch (IllegalArgumentException ex) {
+        return null;
     }
+    List> rows = jdbcTemplate.queryForList(
+            "SELECT id, product_name, product_price, voucher_discount, no_of_quantity " +
+                    "FROM products WHERE id = ?",
+            productUuid
+    );
+    return rows.isEmpty() ? null : rows.get(0);
+}
 
     @PostMapping("/cart/add")
     public String addToCart(@RequestParam String productId,
